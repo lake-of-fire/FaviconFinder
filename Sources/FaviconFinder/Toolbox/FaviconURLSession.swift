@@ -40,6 +40,10 @@ final class FaviconURLSession {
     /// Keep response bodies bounded consistently on Apple and Linux.
     static let maximumResponseBytes = 2 * 1024 * 1024
 
+    struct HTTPStatusError: Error, Sendable {
+        let statusCode: Int
+    }
+
     /// Downloads data from the provided URL, optionally checking for meta-refresh redirects
     /// and handling cross-platform differences between Apple and Linux.
     ///
@@ -80,6 +84,13 @@ final class FaviconURLSession {
 // MARK: - Private
 
 private extension FaviconURLSession {
+
+    static func requireSuccessfulHTTPStatus(_ statusCode: Int?) throws {
+        try Task.checkCancellation()
+        if let statusCode, !(200..<300).contains(statusCode) {
+            throw HTTPStatusError(statusCode: statusCode)
+        }
+    }
 
 #if os(Linux)
 
@@ -123,11 +134,12 @@ private extension FaviconURLSession {
         request.method = .GET
         request.headers = headers
 
-        // Send the request
+        // Validate final response headers before accepting its body.
+        try Task.checkCancellation()
         let response = try await httpClient.execute(request, timeout: .seconds(15))
-
-        // Collect the response body
+        try Self.requireSuccessfulHTTPStatus(Int(response.status.code))
         let byteBuffer = try await response.body.collect(upTo: FaviconURLSession.maximumResponseBytes)
+        try Task.checkCancellation()
         let data = Data(buffer: byteBuffer)
 
         // Check for meta-refresh redirect if needed
@@ -221,18 +233,32 @@ private extension FaviconURLSession {
     /// URLSession's `data(for:)` buffers an unbounded response. AsyncBytes lets us stop after the same limit
     /// used by the Linux implementation, while retaining the response metadata needed for text decoding.
     static func boundedData(for request: URLRequest) async throws -> (Data, URLResponse) {
+        try Task.checkCancellation()
         let (bytes, response) = try await URLSession.shared.bytes(for: request)
-        var data = Data()
-        data.reserveCapacity(Self.maximumResponseBytes)
-
-        for try await byte in bytes {
-            guard data.count < Self.maximumResponseBytes else {
-                throw URLError(.dataLengthExceedsMaximum)
+        let task = bytes.task
+        return try await withTaskCancellationHandler {
+            do {
+                // Refuse non-success HTTP responses before decoding or waiting
+                // on their bodies. Non-HTTP responses retain the size limit.
+                try Self.requireSuccessfulHTTPStatus((response as? HTTPURLResponse)?.statusCode)
+                var data = Data()
+                data.reserveCapacity(Self.maximumResponseBytes)
+                for try await byte in bytes {
+                    guard data.count < Self.maximumResponseBytes else {
+                        throw URLError(.dataLengthExceedsMaximum)
+                    }
+                    data.append(byte)
+                }
+                try Task.checkCancellation()
+                return (data, response)
+            } catch {
+                task.cancel()
+                try Task.checkCancellation()
+                throw error
             }
-            data.append(byte)
+        } onCancel: {
+            task.cancel()
         }
-
-        return (data, response)
     }
 
     #endif

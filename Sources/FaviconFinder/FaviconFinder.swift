@@ -22,8 +22,10 @@ public final class FaviconFinder: @unchecked Sendable {
     /// Configuration object containing preferences and settings for the favicon search.
     private let configuration: FaviconFinder.Configuration
 
-    /// The current task used to fetch favicon URLs. Can be cancelled if needed.
-    private var currentTask: Task<[FaviconURL], Error>?
+    private let searchLock = NSLock()
+    /// Installed and cleared only while holding searchLock, since one Finder
+    /// can be shared by independently cancelled callers.
+    private var currentSearch: (id: UUID, task: Task<[FaviconURL], Error>)?
 
     // MARK: - Lifecycle
 
@@ -58,15 +60,14 @@ public extension FaviconFinder {
     /// - Throws: A `CancellationError` if the task is cancelled by the user.
     ///
     func fetchFaviconURLs() async throws -> [FaviconURL] {
-        // Cancel any previous task
-        self.cancel()
-
+        try Task.checkCancellation()
         // Copy configuration and url for outside of the Task
         let config = self.configuration
         let url = self.url
 
-        // Create a new task for fetching favicon URLs
-        self.currentTask = Task {
+        let id = UUID()
+        let search = Task<[FaviconURL], Error> {
+            try Task.checkCancellation()
             // All of the sources we'll use to search for our favicon
             // Get the users preferred source and move it to the front of the queue
             let preferredSource = config.preferredSource
@@ -74,7 +75,9 @@ public extension FaviconFinder {
             // If this is a mock run, just do that
             if preferredSource == .mock {
                 let finder = preferredSource.finder(url: url, configuration: config)
-                return try await finder.find()
+                let favicons = try await finder.find()
+                try Task.checkCancellation()
+                return favicons
             }
 
             let sources = FaviconSourceType.allCases.movingElementToFront(preferredSource)
@@ -82,40 +85,56 @@ public extension FaviconFinder {
             // Iterate through each source, trying to find the favicon
             // in each source until we find it.
             for source in sources {
+                try Task.checkCancellation()
                 print("Using source: [\(source)]")
                 do {
                     let finder = source.finder(url: url, configuration: config)
                     let faviconURLs = try await finder.find()
+                    try Task.checkCancellation()
                     return faviconURLs
-                } catch is CancellationError {
-                    // The user has cancelled this, let's bubble this up
-                    throw CancellationError()
-                } catch let error as NSError {
-                    // Check if the error is a URL cancellation error
-                    // Map this to Swift's `CancellationError`s
-                    if error.isCancelled {
-                        throw CancellationError()
-                    } else {
-                        print("Failed to find Favicon [\(error)]. Trying next source type.")
-                    }
                 } catch {
+                    try Task.checkCancellation()
+                    if error is CancellationError || (error as NSError).isCancelled {
+                        throw CancellationError()
+                    }
                     print("Failed to find Favicon [\(error)]. Trying next source type.")
                 }
             }
 
+            try Task.checkCancellation()
             throw FaviconError.failedToFindFavicon
         }
-
-        // Await the result of the current task
-        guard let currentTask else {
-            throw FaviconError.other
+        let previous = searchLock.withLock {
+            let previous = currentSearch?.task
+            currentSearch = (id, search)
+            return previous
         }
-        return try await currentTask.value
+        previous?.cancel()
+        defer {
+            searchLock.withLock {
+                if currentSearch?.id == id { currentSearch = nil }
+            }
+        }
+
+        // The mutable slot may already hold a different operation on cancellation.
+        return try await withTaskCancellationHandler {
+            do {
+                let favicons = try await search.value
+                try Task.checkCancellation()
+                return favicons
+            } catch {
+                try Task.checkCancellation()
+                throw error
+            }
+        } onCancel: {
+            search.cancel()
+        }
     }
 
     /// Cancels the current favicon fetching task if one is active.
     func cancel() {
-        self.currentTask?.cancel()
+        let search = searchLock.withLock { currentSearch?.task }
+        search?.cancel()
     }
 
 }
@@ -126,7 +145,7 @@ private extension NSError {
 
     /// Checks if the error represents a cancellation.
     var isCancelled: Bool {
-        self.code == NSURLErrorCancelled
+        domain == NSURLErrorDomain && code == NSURLErrorCancelled
     }
 
 }
