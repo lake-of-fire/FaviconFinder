@@ -41,11 +41,11 @@ final class FaviconURLSessionResponseLimitTests: XCTestCase {
         XCTAssertNil(destination.receivedRequest)
     }
 
-    func testAppleDataTaskStopsUnfinishedHTTPErrorAfterResponseArrives() async {
-        // URLSession.AsyncBytes does not surface a custom URLProtocol response
-        // until it receives a body byte. Keep the body open after that byte so
-        // status rejection still has to stop an unfinished transport.
-        let fixture = ResponseLimitFixture(body: Data([0x78]), finishes: false, statusCode: 503)
+    func testAppleDataTaskRejectsHTTPErrorResponse() async {
+        // Custom URLProtocol does not model a real HTTP headers-only response for
+        // URLSession.AsyncBytes. Keep this fixture complete; unfinished-stream
+        // cancellation is covered by the oversized transport regression above.
+        let fixture = ResponseLimitFixture(body: Data(), statusCode: 503)
         guard case .failure(let error)? = await loadResponse(fixture) else {
             return XCTFail("A non-success response cannot wait for its body to complete")
         }
