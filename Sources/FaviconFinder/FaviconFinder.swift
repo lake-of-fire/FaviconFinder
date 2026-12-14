@@ -62,6 +62,8 @@ public extension FaviconFinder {
     /// - Throws: A `CancellationError` if the task is cancelled by the user.
     ///
     func fetchFaviconURLs() async throws -> [FaviconURL] {
+        try Task.checkCancellation()
+
         // Copy configuration and url for outside of the Task
         let config = self.configuration
         let url = self.url

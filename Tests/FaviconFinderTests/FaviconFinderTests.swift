@@ -316,6 +316,72 @@ struct FaviconFinderTests {
         #expect(await fetchTask.value)
     }
 
+    @Test("Overlapping fetch preserves newer task registration and ignores already-cancelled callers")
+    func testOverlappingFetchTaskTokenAndPreCancelledCaller() async throws {
+        let faviconFinder = FaviconFinder(
+            url: TestURL.google.url,
+            configuration: .init(preferredSource: .mock)
+        )
+
+        let firstFetch = Task {
+            do {
+                _ = try await faviconFinder.fetchFaviconURLs()
+                Issue.record("Expected superseded first fetch to throw CancellationError")
+                return false
+            } catch is CancellationError {
+                return true
+            } catch {
+                Issue.record("Expected CancellationError, received \(error)")
+                return false
+            }
+        }
+
+        try await Task.sleep(nanoseconds: 100_000_000)
+
+        let secondTracker = FetchCompletionTracker()
+        let secondFetch = Task {
+            do {
+                _ = try await faviconFinder.fetchFaviconURLs()
+                await secondTracker.markFinished()
+                Issue.record("Expected active second fetch to be cancelled explicitly")
+                return false
+            } catch is CancellationError {
+                await secondTracker.markFinished()
+                return true
+            } catch {
+                await secondTracker.markFinished()
+                Issue.record("Expected CancellationError, received \(error)")
+                return false
+            }
+        }
+
+        // The second fetch supersedes and cancels the first fetch, whose defer must not clear the second fetch's task.
+        #expect(await firstFetch.value)
+
+        // An already-cancelled caller must fail immediately without cancelling or replacing the active second fetch.
+        let preCancelledCaller = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            do {
+                _ = try await faviconFinder.fetchFaviconURLs()
+                Issue.record("Expected pre-cancelled caller to throw CancellationError")
+                return false
+            } catch is CancellationError {
+                return true
+            } catch {
+                Issue.record("Expected CancellationError, received \(error)")
+                return false
+            }
+        }
+        #expect(await preCancelledCaller.value)
+
+        try await Task.sleep(nanoseconds: 150_000_000)
+        #expect(await secondTracker.finished == false)
+
+        // Cancelling the finder must still cancel the second fetch, proving its currentTask registration remained intact.
+        faviconFinder.cancel()
+        #expect(await secondFetch.value)
+    }
+
 #if !os(Linux)
     @Test("Invalid response textEncodingName falls back to UTF-8")
     func testInvalidURLResponseEncodingFallsBackToUTF8() throws {
@@ -339,6 +405,14 @@ struct FaviconFinderTests {
     }
 #endif
 
+}
+
+private actor FetchCompletionTracker {
+    private(set) var finished = false
+
+    func markFinished() {
+        finished = true
+    }
 }
 
 private actor ICORequestRecorder {
