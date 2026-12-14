@@ -290,6 +290,55 @@ struct FaviconFinderTests {
         #expect(await fetchTask.value)
     }
 
+    @Test("Parent Task cancellation cancels active FaviconFinder fetch")
+    func testParentTaskCancellation() async throws {
+        let faviconFinder = FaviconFinder(
+            url: TestURL.google.url,
+            configuration: .init(preferredSource: .mock)
+        )
+
+        let fetchTask = Task {
+            do {
+                _ = try await faviconFinder.fetchFaviconURLs()
+                Issue.record("Expected parent cancellation to throw CancellationError")
+                return false
+            } catch is CancellationError {
+                return true
+            } catch {
+                Issue.record("Expected CancellationError, received \(error)")
+                return false
+            }
+        }
+
+        try await Task.sleep(nanoseconds: 100_000_000)
+        fetchTask.cancel()
+
+        #expect(await fetchTask.value)
+    }
+
+#if !os(Linux)
+    @Test("Invalid response textEncodingName falls back to UTF-8")
+    func testInvalidURLResponseEncodingFallsBackToUTF8() throws {
+        let url = try #require(URL(string: "https://example.com"))
+        let invalidResponse = URLResponse(
+            url: url,
+            mimeType: "text/html",
+            expectedContentLength: 0,
+            textEncodingName: "not-a-real-iana-charset"
+        )
+        #expect(invalidResponse.encoding == .utf8)
+
+        let shiftJISResponse = URLResponse(
+            url: url,
+            mimeType: "text/html",
+            expectedContentLength: 0,
+            textEncodingName: "Shift_JIS"
+        )
+        #expect(shiftJISResponse.encoding != .utf8)
+        #expect(String(data: Data([0x93, 0xFA, 0x96, 0x7B]), encoding: shiftJISResponse.encoding) == "日本")
+    }
+#endif
+
 }
 
 private actor ICORequestRecorder {

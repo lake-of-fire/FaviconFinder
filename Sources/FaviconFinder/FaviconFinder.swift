@@ -22,8 +22,12 @@ public final class FaviconFinder: @unchecked Sendable {
     /// Configuration object containing preferences and settings for the favicon search.
     private let configuration: FaviconFinder.Configuration
 
+    /// Synchronizes access to `currentTask` and `currentTaskToken`.
+    private let taskLock = NSLock()
+
     /// The current task used to fetch favicon URLs. Can be cancelled if needed.
     private var currentTask: Task<[FaviconURL], Error>?
+    private var currentTaskToken: UUID?
 
     // MARK: - Lifecycle
 
@@ -58,15 +62,15 @@ public extension FaviconFinder {
     /// - Throws: A `CancellationError` if the task is cancelled by the user.
     ///
     func fetchFaviconURLs() async throws -> [FaviconURL] {
-        // Cancel any previous task
-        self.cancel()
-
         // Copy configuration and url for outside of the Task
         let config = self.configuration
         let url = self.url
 
+        let taskToken = UUID()
         // Create a new task for fetching favicon URLs
-        self.currentTask = Task {
+        let task = Task<[FaviconURL], Error> {
+            try Task.checkCancellation()
+
             // All of the sources we'll use to search for our favicon
             // Get the users preferred source and move it to the front of the queue
             let preferredSource = config.preferredSource
@@ -82,6 +86,7 @@ public extension FaviconFinder {
             // Iterate through each source, trying to find the favicon
             // in each source until we find it.
             for source in sources {
+                try Task.checkCancellation()
                 print("Using source: [\(source)]")
                 do {
                     let finder = source.finder(url: url, configuration: config)
@@ -106,16 +111,60 @@ public extension FaviconFinder {
             throw FaviconError.failedToFindFavicon
         }
 
-        // Await the result of the current task
-        guard let currentTask else {
-            throw FaviconError.other
+        // Cancel any previous task after atomically installing the new one
+        let previousTask = self.replaceCurrentTask(task, token: taskToken)
+        previousTask?.cancel()
+
+        defer {
+            self.clearCurrentTask(ifMatching: taskToken)
         }
-        return try await currentTask.value
+
+        // Propagate parent Task cancellation to the active favicon fetch task
+        return try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: {
+            task.cancel()
+        }
     }
 
     /// Cancels the current favicon fetching task if one is active.
     func cancel() {
-        self.currentTask?.cancel()
+        let task = self.takeCurrentTask()
+        task?.cancel()
+    }
+
+}
+
+private extension FaviconFinder {
+
+    func replaceCurrentTask(
+        _ task: Task<[FaviconURL], Error>,
+        token: UUID
+    ) -> Task<[FaviconURL], Error>? {
+        self.taskLock.lock()
+        defer { self.taskLock.unlock() }
+        let previous = self.currentTask
+        self.currentTask = task
+        self.currentTaskToken = token
+        return previous
+    }
+
+    func clearCurrentTask(ifMatching token: UUID) {
+        self.taskLock.lock()
+        defer { self.taskLock.unlock() }
+        if self.currentTaskToken == token {
+            self.currentTask = nil
+            self.currentTaskToken = nil
+        }
+    }
+
+    func takeCurrentTask() -> Task<[FaviconURL], Error>? {
+        self.taskLock.lock()
+        defer { self.taskLock.unlock() }
+        let task = self.currentTask
+        self.currentTask = nil
+        self.currentTaskToken = nil
+        return task
     }
 
 }
