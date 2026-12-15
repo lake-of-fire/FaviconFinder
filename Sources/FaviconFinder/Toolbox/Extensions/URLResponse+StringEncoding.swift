@@ -33,8 +33,14 @@ extension URLResponse {
         }
 
         let cfName = CFStringConvertIANACharSetNameToEncoding(rawName as CFString)
+        guard cfName != kCFStringEncodingInvalidId else {
+            return .utf8
+        }
 
         let constant = CFStringConvertEncodingToNSStringEncoding(cfName)
+        guard constant != UInt(kCFStringEncodingInvalidId) else {
+            return .utf8
+        }
 
         let encoded = String.Encoding(rawValue: constant)
         return encoded

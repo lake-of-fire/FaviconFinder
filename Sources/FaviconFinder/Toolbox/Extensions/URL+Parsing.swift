@@ -42,9 +42,16 @@ extension URL {
             return nil
         }
 
-        var urlStr = self.absoluteString
-        urlStr = urlStr.replacingOccurrences(of: "://", with: "")
-        urlStr = urlStr.replacingOccurrences(of: scheme, with: "")
+        let urlStr = self.absoluteString
+        let schemeDelimiter = "\(scheme)://"
+        if let range = urlStr.range(of: schemeDelimiter, options: [.anchored, .caseInsensitive]) {
+            return String(urlStr[range.upperBound...])
+        }
+
+        let schemeColon = "\(scheme):"
+        if let range = urlStr.range(of: schemeColon, options: [.anchored, .caseInsensitive]) {
+            return String(urlStr[range.upperBound...])
+        }
 
         return urlStr
     }
@@ -63,50 +70,31 @@ extension URL {
     ///   ```
     ///   
     public var urlWithoutSubdomains: URL? {
-        // Remove the scheme
-        guard var urlStr = self.absoluteStringWithoutScheme else {
+        guard let scheme = self.scheme, !scheme.isEmpty,
+              let host = URLComponents(url: self, resolvingAgainstBaseURL: false)?.host ?? self.host,
+              !host.isEmpty else {
             return nil
         }
 
-        // Remove the everything after the first trailing slash
-        urlStr.removeEverythingAfter(str: "/")
-
-        // Break up our string with into an exploded array using a '.' as the delimiter
-        let components = urlStr.components(separatedBy: ".")
+        // Break up our host into components using '.' as the delimiter
+        let components = host.components(separatedBy: ".")
 
         // Iterate over each component
         for componentIndex in 0 ..< components.count {
             let component = components[componentIndex]
 
             // If this is the TLD, we can stop iterating
-            if self.tlds.contains(component) {
+            if self.tlds.contains(component.lowercased()) {
 
                 // We found the TLD, so the part before the TLD must be the root domain
                 guard componentIndex > 0 else {
                     return nil
                 }
 
-                let secondLastPart = components[componentIndex - 1]
-                let remainingParts = components[componentIndex ..< components.count]
-
-                // Create our new URL starting from the scheme, the delimiter, 
-                // then the root part of the URL, then the remaining TLD's.
-                var newURL = self.scheme ?? "https"
-
-                newURL += "://"
-                newURL += secondLastPart
-                newURL += "."
-
-                for tldComponent in remainingParts {
-                    newURL += tldComponent
-
-                    let isLastComponent = tldComponent == remainingParts.last
-                    if !isLastComponent {
-                        newURL += "."
-                    }
-                }
-
-                return URL(string: newURL)
+                var rootComponents = URLComponents()
+                rootComponents.scheme = scheme
+                rootComponents.host = components[(componentIndex - 1) ..< components.count].joined(separator: ".")
+                return rootComponents.url
             }
         }
 
