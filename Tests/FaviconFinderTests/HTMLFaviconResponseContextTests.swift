@@ -250,4 +250,22 @@ struct HTMLFaviconResponseContextTests {
             }
         }
     }
+
+    @Test func trimmedAndBlankHrefAndBaseHrefResolveCleanly() async throws {
+        let pageURL = URL(string: "https://example.com/blog/post.html")!
+        let html = try SwiftSoup.parse("""
+            <head>
+              <base href="   ">
+              <link rel="icon" href="   ">
+              <link rel="icon" href=" /icons/favicon.png ">
+              <link rel="apple-touch-icon" href=" https://cdn.example.com/apple.png ">
+            </head>
+            """)
+        let finder = HTMLFaviconFinder(url: pageURL, configuration: .init(prefetchedHTML: html))
+        let icons = try await finder.find()
+        #expect(icons.map(\.source.absoluteString) == [
+            "https://example.com/icons/favicon.png",
+            "https://cdn.example.com/apple.png"
+        ])
+    }
 }
