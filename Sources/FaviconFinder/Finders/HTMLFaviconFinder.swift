@@ -203,7 +203,12 @@ private extension HTMLFaviconFinder {
             }
 
             // Get the base URL from the href
-            guard let baseURL = href.baseUrl(from: htmlHead, from: pageURL)?.absoluteURL else {
+            let trimmedHref = href.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmedHref.isEmpty,
+                  !trimmedHref.contains("\\"),
+                  !trimmedHref.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }),
+                  let baseURL = trimmedHref.baseUrl(from: htmlHead, from: pageURL)?.absoluteURL,
+                  FaviconRequestPolicy.isHTTPURL(baseURL) else {
                 continue
             }
 
@@ -290,7 +295,12 @@ private extension HTMLFaviconFinder {
             }
 
             // Get the base URL from the href
-            guard let baseURL = content.baseUrl(from: htmlHead, from: pageURL)?.absoluteURL else {
+            let trimmedContent = content.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmedContent.isEmpty,
+                  !trimmedContent.contains("\\"),
+                  !trimmedContent.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }),
+                  let baseURL = trimmedContent.baseUrl(from: htmlHead, from: pageURL)?.absoluteURL,
+                  FaviconRequestPolicy.isHTTPURL(baseURL) else {
                 continue
             }
 

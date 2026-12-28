@@ -167,8 +167,7 @@ final class WebApplicationManifestFaviconFinder: FaviconFinderProtocol {
                 return nil
             }
             let sourceString = rawSource.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !sourceString.isEmpty,
-                  let source = URL(string: sourceString, relativeTo: manifestURL)?.absoluteURL else {
+            guard let source = FaviconRequestPolicy.redirectURL(sourceString, relativeTo: manifestURL) else {
                 return nil
             }
             return FaviconURL(
@@ -185,7 +184,7 @@ final class WebApplicationManifestFaviconFinder: FaviconFinderProtocol {
             throw FaviconError.webApplicationManifestFileConainedNoIcons
         }
         if !preferredType.isEmpty,
-           let preferredURL = URL(string: preferredType, relativeTo: manifestURL)?.absoluteURL,
+           let preferredURL = FaviconRequestPolicy.redirectURL(preferredType, relativeTo: manifestURL),
            let index = faviconURLs.firstIndex(where: { $0.source == preferredURL }) {
             faviconURLs.insert(faviconURLs.remove(at: index), at: 0)
         }
@@ -218,7 +217,10 @@ private extension WebApplicationManifestFaviconFinder {
         let rel = try manifestFileAttr.attr("rel")
         let href = try manifestFileAttr.attr("href").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !href.isEmpty,
-              let baseURL = href.baseUrl(from: htmlHead, from: pageURL)?.absoluteURL else {
+              !href.contains("\\"),
+              !href.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }),
+              let baseURL = href.baseUrl(from: htmlHead, from: pageURL)?.absoluteURL,
+              FaviconRequestPolicy.isHTTPURL(baseURL) else {
             return nil
         }
 

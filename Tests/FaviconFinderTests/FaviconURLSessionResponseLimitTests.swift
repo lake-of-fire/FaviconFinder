@@ -229,9 +229,9 @@ final class FaviconURLSessionResponseLimitTests: XCTestCase {
 }
 
 private final class ResponseLimitFixture: @unchecked Sendable {
-    // A private scheme prevents even a broken fixture registration from
-    // sending a request onto the network.
-    let url = URL(string: "favicon-cap-test://\(UUID().uuidString.lowercased())/response")!
+    // An RFC 6761 `.invalid` host prevents even a broken fixture registration
+    // from sending a request onto the network while satisfying HTTP(S) policy.
+    let url = URL(string: "https://\(UUID().uuidString.lowercased()).invalid/response")!
     let body: Data
     let finishes: Bool
     let statusCode: Int?
