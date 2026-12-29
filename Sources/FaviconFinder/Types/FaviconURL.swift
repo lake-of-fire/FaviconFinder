@@ -160,14 +160,14 @@ public extension Array where Element == FaviconURL {
             // Return true  if `a` is less than `b`
             // Return false if `b` is less than `a`
             .max { faviconA, faviconB in
-                guard let dimensionA = faviconA.size?.dimension else {
+                switch (faviconA.size?.dimension, faviconB.size?.dimension) {
+                case (let dimensionA?, let dimensionB?):
+                    return dimensionA < dimensionB
+                case (nil, .some):
                     return true
-                }
-                guard let dimensionB = faviconB.size?.dimension else {
+                case (.some, nil), (nil, nil):
                     return false
                 }
-
-                return dimensionA < dimensionB
             }
 
         guard let largestFavicon else {
@@ -197,14 +197,14 @@ public extension Array where Element == FaviconURL {
             // Return true  if `a` is less than `b`
             // Return false if `b` is less than `a`
             .max { faviconA, faviconB in
-                guard let dimensionA = faviconA.size?.dimension else {
+                switch (faviconA.size?.dimension, faviconB.size?.dimension) {
+                case (let dimensionA?, let dimensionB?):
+                    return dimensionA > dimensionB
+                case (nil, .some):
                     return true
-                }
-                guard let dimensionB = faviconB.size?.dimension else {
+                case (.some, nil), (nil, nil):
                     return false
                 }
-
-                return dimensionA > dimensionB
             }
 
         guard let smallestFavicon else {

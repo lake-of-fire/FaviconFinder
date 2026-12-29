@@ -46,7 +46,7 @@ final class Regex {
         let matches = expression.matches(
             in: input,
             options: .anchored,
-            range: .init(location: 0, length: input.count)
+            range: .init(location: 0, length: input.utf16.count)
         )
 
         return matches.count > 0
