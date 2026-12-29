@@ -44,7 +44,12 @@ public struct FaviconSize: Equatable, Sendable {
     init?(widthStr: String, heightStr: String) {
         guard
             let width = Double(widthStr),
-            let height = Double(heightStr) else {
+            let height = Double(heightStr),
+            width > 0,
+            height > 0,
+            width.isFinite,
+            height.isFinite,
+            (width * height).isFinite else {
             return nil
         }
 

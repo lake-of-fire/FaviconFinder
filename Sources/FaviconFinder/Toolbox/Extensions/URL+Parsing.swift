@@ -78,27 +78,35 @@ extension URL {
 
         // Break up our host into components using '.' as the delimiter
         let components = host.components(separatedBy: ".")
+        let lowercased = components.map { $0.lowercased() }
+        let tldSet = Set(self.tlds.map { $0.lowercased() })
+        let maxTLDParts = max(1, self.tlds.map { $0.split(separator: ".").count }.max() ?? 1)
 
-        // Iterate over each component
-        for componentIndex in 0 ..< components.count {
-            let component = components[componentIndex]
-
-            // If this is the TLD, we can stop iterating
-            if self.tlds.contains(component.lowercased()) {
-
-                // We found the TLD, so the part before the TLD must be the root domain
-                guard componentIndex > 0 else {
-                    return nil
+        var cursor = components.count
+        var tldStartIndex = components.count
+        while cursor > 0 {
+            var matchedLength: Int?
+            let maxLen = min(maxTLDParts, cursor)
+            for len in stride(from: maxLen, through: 1, by: -1) {
+                let candidate = lowercased[(cursor - len)..<cursor].joined(separator: ".")
+                if tldSet.contains(candidate) {
+                    matchedLength = len
+                    break
                 }
-
-                var rootComponents = URLComponents()
-                rootComponents.scheme = scheme
-                rootComponents.host = components[(componentIndex - 1) ..< components.count].joined(separator: ".")
-                return rootComponents.url
             }
+            guard let matchedLength else { break }
+            cursor -= matchedLength
+            tldStartIndex = cursor
         }
 
-        return nil
+        guard tldStartIndex > 0 && tldStartIndex < components.count else {
+            return nil
+        }
+
+        var rootComponents = URLComponents()
+        rootComponents.scheme = scheme
+        rootComponents.host = components[(tldStartIndex - 1)..<components.count].joined(separator: ".")
+        return rootComponents.url
     }
 
 }
