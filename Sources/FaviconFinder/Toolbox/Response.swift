@@ -44,6 +44,21 @@ struct Response: Sendable {
         self.requestContext = requestContext
     }
 
+    static func textEncoding(forContentType contentType: String) -> String.Encoding {
+        guard let range = contentType.range(of: "charset=", options: .caseInsensitive) else {
+            return .utf8
+        }
+        let remainder = contentType[range.upperBound...]
+        let parameterValue = remainder.split(separator: ";", maxSplits: 1, omittingEmptySubsequences: false).first ?? remainder
+        let quoteCharacters = CharacterSet(charactersIn: "\"'")
+        let normalizedCharset = parameterValue
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: quoteCharacters)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        return normalizedCharset.encoding
+    }
+
     // MARK: - Lifecycle
 
 #if os(Linux)
@@ -64,13 +79,7 @@ struct Response: Sendable {
             return
         }
 
-        guard let range = contentType.range(of: "charset=") else {
-            self.textEncoding = .utf8
-            return
-        }
-
-        let rawCharset = contentType[range.upperBound...]
-        self.textEncoding = String(rawCharset).encoding
+        self.textEncoding = Self.textEncoding(forContentType: contentType)
     }
 
 #else

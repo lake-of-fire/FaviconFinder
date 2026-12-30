@@ -263,6 +263,20 @@ private extension HTMLFaviconFinder {
     /// - Returns: An array of `OpenGraphicReference` objects that correspond to favicons found in
     /// `<meta>` elements.
     ///
+    func metaFormat(for attribute: String) -> FaviconFormatType? {
+        let normalized = String(decoding: attribute.utf8.map { byte in
+            (65...90).contains(byte) ? byte + 32 : byte
+        }, as: UTF8.self)
+        switch normalized {
+        case FaviconFormatType.metaThumbnail.rawValue:
+            return .metaThumbnail
+        case FaviconFormatType.metaOpenGraphImage.rawValue:
+            return .metaOpenGraphImage
+        default:
+            return nil
+        }
+    }
+
     func metas(from htmlHead: Element, pageURL: URL) throws -> [OpenGraphicReference] {
         // Where we're going to store our HTML favicons
         var metas = [OpenGraphicReference]()
@@ -272,7 +286,7 @@ private extension HTMLFaviconFinder {
             var property = try meta.attr("property")
             let content = try meta.attr("content")
 
-            var format = FaviconFormatType(rawValue: property)
+            var format = metaFormat(for: property)
 
             // If this link's "property" is something other than an accepted image
             // format type, dismiss it
@@ -280,7 +294,7 @@ private extension HTMLFaviconFinder {
 
                 // Okay so "property" gave us nothing, let's try name
                 property = try meta.attr("name")
-                format = FaviconFormatType(rawValue: property)
+                format = metaFormat(for: property)
                 if format == nil {
                     // Still nothing, onto the next one
                     continue
@@ -304,16 +318,16 @@ private extension HTMLFaviconFinder {
                 continue
             }
 
-            // Get the format type in our own internal type
-            guard let format = FaviconFormatType(rawValue: property) else {
+            guard let format else {
                 continue
             }
 
             // Pull out the size if we can
             var size: FaviconSize?
+            let resolvedURLString = baseURL.absoluteString
             if
-                let width = content.valueOfQueryParam("width"),
-                let height = content.valueOfQueryParam("height") {
+                let width = resolvedURLString.valueOfQueryParam("width"),
+                let height = resolvedURLString.valueOfQueryParam("height") {
                 size = .init(widthStr: width, heightStr: height)
             }
 
