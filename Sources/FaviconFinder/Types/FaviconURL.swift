@@ -95,11 +95,15 @@ public extension FaviconURL {
     /// - Throws: `FaviconError.failedToDownloadFavicon` if the download fails.
     ///
     func download() async throws -> Favicon {
-        guard let favicon = try? await Favicon(url: self) else {
+        try Task.checkCancellation()
+        do {
+            return try await Favicon(url: self)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            try Task.checkCancellation()
             throw FaviconError.failedToDownloadFavicon
         }
-
-        return favicon
     }
 
 }
@@ -223,10 +227,16 @@ public extension Array where Element == FaviconURL {
     func download() async throws -> [Favicon] {
         var favicons = [Favicon]()
         for url in self {
-            guard let favicon = try? await Favicon(url: url) else {
+            try Task.checkCancellation()
+            do {
+                let favicon = try await Favicon(url: url)
+                favicons.append(favicon)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                try Task.checkCancellation()
                 continue
             }
-            favicons.append(favicon)
         }
 
         return favicons
